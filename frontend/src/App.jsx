@@ -56,7 +56,6 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMoreJobs, setHasMoreJobs] = useState(true);
-  const [jobPage, setJobPage] = useState(0);
   const [error, setError] = useState("");
   const [activePage, setActivePage] = useState("dashboard");
   const [search, setSearch] = useState("");
@@ -99,11 +98,7 @@ function App() {
     const requestId = ++requestIdRef.current;
 
     try {
-      setLoading(true);
-      setError("");
-      setLoadingMore(false);
-      loadingMoreRef.current = false;
-
+      // Loading starts as true on the first render. Refresh controls set it before calling this function.
       const response = await fetch(
         `${API_URL}/api/jobs/live?page=0&size=${INITIAL_JOB_SIZE}`
       );
@@ -116,13 +111,16 @@ function App() {
 
       if (requestId !== requestIdRef.current) return;
 
+      setError("");
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
+
       const firstJobs = Array.isArray(data.content) ? data.content : [];
 
       jobsRef.current = firstJobs;
       setJobs(firstJobs);
 
       jobPageRef.current = 0;
-      setJobPage(0);
 
       const moreAvailable = data.last === false;
       hasMoreJobsRef.current = moreAvailable;
@@ -187,7 +185,6 @@ function App() {
       setJobs(updatedJobs);
 
       jobPageRef.current = nextPage;
-      setJobPage(nextPage);
 
       const moreAvailable = data.last === false;
       hasMoreJobsRef.current = moreAvailable;
@@ -201,11 +198,20 @@ function App() {
     }
   }
 
-  // Fetch the initial jobs when the app opens.
+  // Fetch the initial jobs after the component has mounted.
   useEffect(() => {
-    loadInitialJobs();
+    let cancelled = false;
+
+    // Defer the request to a microtask so the effect itself does not
+    // synchronously trigger state updates through loadInitialJobs().
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        loadInitialJobs();
+      }
+    });
 
     return () => {
+      cancelled = true;
       requestIdRef.current += 1;
     };
   }, []);
@@ -365,8 +371,6 @@ function App() {
   }
 
   function JobCard({ job }) {
-    const isExternal = Boolean(job.source);
-
     return (
       <article className="job-card">
         <div className="company-avatar">
@@ -428,7 +432,11 @@ function App() {
           {!dashboard && (
             <button
               className="secondary-button"
-              onClick={loadInitialJobs}
+              onClick={() => {
+                setLoading(true);
+                setError("");
+                loadInitialJobs();
+              }}
               disabled={loading}
             >
               Refresh Jobs
