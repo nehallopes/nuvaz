@@ -1,0 +1,35 @@
+
+# Secrets and environment configuration
+.env
+.env.*
+!.env.example
+**/application-local.properties
+
+# Java / Maven
+**/target/
+**/.mvn-cache/
+
+# IDE and editor files
+**/.idea/
+**/.vscode/
+**/.metals/
+*.iml
+
+# Node / React
+**/node_modules/
+**/dist/
+**/coverage/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Local database and backup files
+*.mv.db
+*.lock.db
+*.sql.bak
