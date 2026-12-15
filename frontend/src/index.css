@@ -1,15 +1,38 @@
 
+/*
+ * Nuvaz global stylesheet
+ *
+ * Defines the application's document-level defaults, typography, theme tokens,
+ * browser element normalization, and primary scrolling behavior.
+ *
+ * Theme-specific values are exposed as CSS custom properties so components
+ * can share a consistent visual system without duplicating color definitions.
+ */
+
+/* -------------------------------------------------------------------------- */
+/* Global document defaults and light-theme foundations                       */
+/* -------------------------------------------------------------------------- */
+
 :root {
+  /* Shared font stack with system-font fallbacks for consistent rendering. */
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
+
+  /* Normalize font rendering across browsers and operating systems. */
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
+  /* Default document colors used when the light theme is active. */
   color: #171717;
   background: #eeeeee;
 
+  /*
+   * Light-theme design tokens.
+   * Components should reference these variables rather than hardcoding
+   * repeated surface, text, border, and interaction colors.
+   */
   --text: #171717;
   --muted: #666666;
   --surface: #ffffff;
@@ -25,6 +48,15 @@
   --backdrop: rgba(0, 0, 0, 0.42);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Dark-theme overrides                                                       */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * The React application sets data-theme on the document root.
+ * Overriding the same custom properties here allows shared components
+ * to switch appearance without maintaining separate component stylesheets.
+ */
 :root[data-theme="dark"] {
   color: #f1f1f1;
   background: #111111;
@@ -44,20 +76,32 @@
   --backdrop: rgba(0, 0, 0, 0.65);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Browser element normalization                                             */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Apply border-box sizing globally.
+ * Width and height calculations will include padding and borders, making
+ * component dimensions more predictable across the application.
+ */
 * {
   box-sizing: border-box;
 }
 
+/* Establish minimum document dimensions and the default page background. */
 html {
   min-width: 320px;
   min-height: 100%;
   background: #eeeeee;
 }
 
+/* Keep the document background synchronized with the active dark theme. */
 html[data-theme="dark"] {
   background: #111111;
 }
 
+/* Reset default body spacing and inherit the document's active background. */
 body {
   margin: 0;
   min-width: 320px;
@@ -66,35 +110,54 @@ body {
   color: var(--text);
 }
 
+/* Ensure form controls inherit the application's typography. */
 button,
 input,
 textarea {
   font: inherit;
 }
 
+/* Remove the default mobile tap highlight from buttons. */
 button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Links inherit their surrounding text color unless a component overrides it. */
 a {
   color: inherit;
 }
 
+/* Use theme tokens to style selected text consistently with the active theme. */
 ::selection {
   background: var(--text);
   color: var(--surface);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Browser scrollbar styling                                                 */
+/* -------------------------------------------------------------------------- */
+
+/* Customize WebKit-based browser scrollbars used by scrollable content. */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
+/* Use the shared border token for a theme-aware scrollbar thumb. */
 ::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 20px;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Application viewport and scrolling foundation                             */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Lock the document-level viewport to the available screen height.
+ * Scrolling is delegated to application content containers rather than
+ * allowing the entire browser document to scroll independently.
+ */
 html,
 body,
 #root {
@@ -103,11 +166,17 @@ body,
   overflow: hidden;
 }
 
+/* The application frame occupies the dynamic viewport and clips overflow. */
 .app-frame {
   height: 100dvh;
   overflow: hidden;
 }
 
+/*
+ * Main page content is the primary vertical scroll container.
+ * min-height: 0 allows it to shrink correctly inside flex/grid layouts.
+ * overscroll-behavior prevents scroll chaining into the outer document.
+ */
 .main-content {
   min-height: 0;
   overflow-y: auto;
