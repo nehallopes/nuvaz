@@ -69,14 +69,15 @@ const postedDate = (value) => {
  * @param {string|number|Date} value - The original posting date.
  * @returns {string} A relative posting-time description.
  */
-const postedLabel = (value) => {
+const postedLabel = (value, currentTime) => {
   const date = postedDate(value);
 
   if (!date) return "Posting date unavailable";
+  if (currentTime === null) return `Posted on ${date.toLocaleDateString()}`;
 
   const hours = Math.max(
     0,
-    Math.floor((Date.now() - date.getTime()) / 3600000)
+    Math.floor((currentTime - date.getTime()) / 3600000)
   );
 
   if (hours < 1) return "Posted less than an hour ago";
@@ -292,7 +293,7 @@ function getMatchScore(job, query) {
  * @param {Object} props - Component properties.
  * @returns {JSX.Element} Job listing card.
  */
-function JobCard({ job, saved, query, onSave, onPass, onDetails, onApply }) {
+function JobCard({ job, saved, query, currentTime, onSave, onPass, onDetails, onApply }) {
   // Calculate keyword relevance for the current search query.
   const score = getMatchScore(job, query);
 
@@ -332,7 +333,7 @@ function JobCard({ job, saved, query, onSave, onPass, onDetails, onApply }) {
           </span>
           <span>
             <Icon name="clock" size={15} />
-            {postedLabel(job.postedAt)}
+            {postedLabel(job.postedAt, currentTime)}
           </span>
         </div>
 
@@ -467,6 +468,10 @@ export default function BrowseJobsPage({
   const [experienceLevel, setExperienceLevel] = useState("all");
   const [experienceYears, setExperienceYears] = useState("all");
   const [postedWithin, setPostedWithin] = useState("all");
+
+  // Stores a timestamp only when the candidate activates a relative-date filter.
+  // This keeps time-dependent calculations deterministic during rendering.
+  const [currentTime, setCurrentTime] = useState(null);
   const [sponsorship, setSponsorship] = useState("all");
   const [salaryBands, setSalaryBands] = useState([]);
 
@@ -533,8 +538,8 @@ export default function BrowseJobsPage({
     }
 
     // Restrict results to listings posted within the selected time window.
-    if (postedWithin !== "all") {
-      const cutoff = Date.now() - Number(postedWithin) * 3600000;
+    if (postedWithin !== "all" && currentTime !== null) {
+      const cutoff = currentTime - Number(postedWithin) * 3600000;
 
       result = result.filter((job) => {
         const date = postedDate(job.postedAt);
@@ -542,7 +547,7 @@ export default function BrowseJobsPage({
         return (
           date &&
           date.getTime() >= cutoff &&
-          date.getTime() <= Date.now()
+          date.getTime() <= currentTime
         );
       });
     }
@@ -616,19 +621,20 @@ export default function BrowseJobsPage({
     }
 
     return result;
-  }, [
-    filteredJobs,
-    passedKeys,
-    showSavedOnly,
-    savedJobs,
-    experienceLevel,
-    experienceYears,
-    postedWithin,
-    sponsorship,
-    salaryBands,
-    sortOrder,
-    search,
-  ]);
+    }, [
+      filteredJobs,
+      passedKeys,
+      showSavedOnly,
+      savedJobs,
+      experienceLevel,
+      experienceYears,
+      postedWithin,
+      sponsorship,
+      salaryBands,
+      sortOrder,
+      search,
+      currentTime,
+    ]);
 
   /**
    * Adds or removes a job from the candidate's saved list.
@@ -833,7 +839,11 @@ export default function BrowseJobsPage({
         <label className="browse-filter-control">
           <select
             value={postedWithin}
-            onChange={(event) => setPostedWithin(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setPostedWithin(value);
+              setCurrentTime(value === "all" ? null : Date.now());
+            }}
             aria-label="Date posted"
           >
             <option value="all">Date posted: All</option>
@@ -991,6 +1001,7 @@ export default function BrowseJobsPage({
                 (item) => jobKey(item) === jobKey(job)
               )}
               query={search}
+              currentTime={currentTime}
               onSave={toggleSaved}
               onPass={passJob}
               onDetails={setDetailsJob}
@@ -1068,7 +1079,7 @@ export default function BrowseJobsPage({
             <p className="browse-drawer-location">
               {detailsJob.workplaceType || "Work arrangement not specified"}
               {" · "}
-              {postedLabel(detailsJob.postedAt)}
+              {postedLabel(detailsJob.postedAt, currentTime)}
             </p>
 
             {/* Present available job attributes in a consistent format. */}
