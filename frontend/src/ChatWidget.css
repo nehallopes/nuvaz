@@ -1,5 +1,20 @@
 
+/*
+ * Nuvaz Assistant — Floating Chat Interface
+ *
+ * Defines the visual layout, theme tokens, transitions, message presentation,
+ * composer controls, floating launcher, and responsive behavior of the chat widget.
+ *
+ * The stylesheet is designed to work with ChatWidget.jsx. React controls the
+ * component state by applying classes such as .chat-open and theme classes.
+ */
+
+/* -------------------------------------------------------------------------- */
+/* Chat panel: positioning, layout, and visibility transitions               */
+/* -------------------------------------------------------------------------- */
+
 .chat-panel {
+  /* Position the panel inside its containing application workspace. */
   position: absolute;
   top: 78px;
   right: 0;
@@ -8,29 +23,37 @@
   min-width: 310px;
   z-index: 80;
 
+  /* Arrange the header, conversation, and composer vertically. */
   display: flex;
   flex-direction: column;
   overflow: hidden;
 
+  /* Panel appearance uses theme-specific custom properties. */
   border: 1px solid var(--chat-border);
   border-radius: 22px;
   background: var(--chat-surface);
   color: var(--chat-text);
-
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.10);
 
+  /*
+   * Default closed state.
+   * Visibility, pointer interaction, opacity, and transform are coordinated
+   * to animate the panel out of view without occupying the interaction layer.
+   */
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transform: translate(35px, 35px) scale(0.96);
   transform-origin: bottom right;
 
+  /* Smoothly animate opening and closing without changing the panel layout. */
   transition:
     transform 430ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 300ms ease,
     visibility 430ms;
 }
 
+/* Active state applied by React when the assistant is opened. */
 .chat-panel.chat-open {
   opacity: 1;
   visibility: visible;
@@ -38,10 +61,24 @@
   transform: translate(0, 0) scale(1);
 }
 
+/* Expand the panel to the top of the workspace when main navigation is hidden. */
 .chat-panel.chat-nav-hidden {
   top: 0;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Assistant theme tokens                                                    */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * The chat widget maintains its own color variables rather than depending
+ * directly on the main application's theme tokens.
+ *
+ * ChatWidget.jsx selects one of these classes based on the main theme.
+ * Components inside the panel inherit the selected values.
+ */
+
+/* Dark assistant appearance. */
 .chat-dark {
   --chat-surface: #171717;
   --chat-text: #f4f4f4;
@@ -53,6 +90,7 @@
   --chat-user-text: #171717;
 }
 
+/* Light assistant appearance. */
 .chat-light {
   --chat-surface: #ffffff;
   --chat-text: #171717;
@@ -64,10 +102,15 @@
   --chat-user-text: #ffffff;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Header and assistant identity                                              */
+/* -------------------------------------------------------------------------- */
+
+/* Fixed-height header separating assistant identity from the conversation. */
 .chat-header {
   min-height: 78px;
   flex-shrink: 0;
-  padding: 0 18px;
+  padding: 0 76px 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -75,6 +118,7 @@
   border-bottom: 1px solid var(--chat-border);
 }
 
+/* Aligns the assistant icon and text horizontally. */
 .chat-heading {
   display: flex;
   align-items: center;
@@ -82,6 +126,7 @@
   min-width: 0;
 }
 
+/* Visual container for the assistant's identity icon. */
 .chat-heading-icon {
   width: 40px;
   height: 40px;
@@ -93,6 +138,7 @@
   background: var(--chat-control);
 }
 
+/* Assistant name typography. */
 .chat-heading h2 {
   margin: 0 0 4px;
   font-size: 16px;
@@ -100,38 +146,30 @@
   color: var(--chat-text);
 }
 
+/* Supporting assistant description beneath its name. */
 .chat-heading p {
   margin: 0;
   color: var(--chat-muted);
   font-size: 12px;
 }
 
+/*
+ * Reserved header action area.
+ * Its current fixed width helps maintain the header's intended spacing.
+ */
 .chat-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  width: 1px;
+  flex: 0 0 1px;
 }
 
-.chat-header-button {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--chat-text);
-  cursor: pointer;
-  transition:
-    background 180ms ease,
-    transform 180ms ease;
-}
+/* -------------------------------------------------------------------------- */
+/* Conversation viewport and welcome state                                    */
+/* -------------------------------------------------------------------------- */
 
-.chat-header-button:hover {
-  background: var(--chat-hover);
-  transform: scale(1.06);
-}
-
+/*
+ * Flexible conversation area.
+ * It occupies the available space between the fixed header and composer.
+ */
 .chat-conversation {
   flex: 1;
   min-height: 0;
@@ -142,12 +180,14 @@
   scrollbar-color: var(--chat-border) transparent;
 }
 
+/* Centered introductory content shown before the first message. */
 .chat-welcome {
   max-width: 290px;
   margin: 35px auto 0;
   text-align: center;
 }
 
+/* Decorative icon container in the welcome state. */
 .chat-welcome-icon {
   width: 54px;
   height: 54px;
@@ -159,12 +199,14 @@
   background: var(--chat-control);
 }
 
+/* Welcome heading. */
 .chat-welcome h3 {
   margin: 0 0 10px;
   color: var(--chat-text);
   font-size: 18px;
 }
 
+/* Introductory copy and line spacing. */
 .chat-welcome p {
   margin: 0;
   color: var(--chat-muted);
@@ -172,6 +214,7 @@
   line-height: 1.7;
 }
 
+/* Small informational label indicating that AI functionality is forthcoming. */
 .chat-coming-soon {
   display: inline-block;
   margin-top: 18px;
@@ -182,22 +225,33 @@
   font-size: 11px;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Conversation messages                                                      */
+/* -------------------------------------------------------------------------- */
+
+/* Stacks messages vertically while maintaining consistent spacing. */
 .chat-message-list {
   display: flex;
   flex-direction: column;
   gap: 13px;
 }
 
+/* Shared message bubble styling for both candidate and assistant messages. */
 .chat-message {
   max-width: 88%;
   padding: 12px 14px;
   border-radius: 16px;
   font-size: 13px;
   line-height: 1.6;
+
+  /* Prevents long words or URLs from overflowing the message bubble. */
   overflow-wrap: anywhere;
+
+  /* Apply a short entrance animation when a message is rendered. */
   animation: chatMessageAppear 240ms ease-out both;
 }
 
+/* Message entrance animation: fade in while moving upward slightly. */
 @keyframes chatMessageAppear {
   from {
     opacity: 0;
@@ -209,6 +263,7 @@
   }
 }
 
+/* Candidate messages align to the right and use the user-specific theme colors. */
 .chat-user-message {
   align-self: flex-end;
   background: var(--chat-user);
@@ -216,6 +271,7 @@
   border-bottom-right-radius: 5px;
 }
 
+/* Assistant messages align to the left and use the shared control surface. */
 .chat-assistant-message {
   align-self: flex-start;
   background: var(--chat-control);
@@ -223,6 +279,11 @@
   border-bottom-left-radius: 5px;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Message composer and send control                                          */
+/* -------------------------------------------------------------------------- */
+
+/* Input container anchored below the conversation viewport. */
 .chat-composer {
   flex-shrink: 0;
   display: flex;
@@ -237,10 +298,12 @@
   transition: border-color 180ms ease, background 180ms ease;
 }
 
+/* Highlight the composer when the input or its button receives focus. */
 .chat-composer:focus-within {
   border-color: var(--chat-muted);
 }
 
+/* Flexible text input occupying the available composer width. */
 .chat-composer input {
   flex: 1;
   min-width: 0;
@@ -252,10 +315,12 @@
   font-size: 13px;
 }
 
+/* Placeholder text uses the secondary theme color. */
 .chat-composer input::placeholder {
   color: var(--chat-muted);
 }
 
+/* Circularly styled send action within the composer. */
 .chat-composer button {
   width: 36px;
   height: 36px;
@@ -270,57 +335,131 @@
   transition: opacity 180ms ease, transform 180ms ease;
 }
 
+/* Small hover response when the send action is available. */
 .chat-composer button:hover:not(:disabled) {
   transform: scale(1.05);
 }
 
+/* Visually communicates that sending is unavailable. */
 .chat-composer button:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Floating launcher and close control                                        */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * One control changes from the assistant launcher into the panel's close
+ * button. Its open position aligns with the right side of the chat header.
+ */
 .chat-launcher {
+  /* Fixed positioning keeps the launcher visible while page content scrolls. */
   position: fixed;
   right: 27px;
   bottom: 27px;
   z-index: 90;
 
+  /* Circular launcher dimensions and icon alignment. */
   width: 58px;
   height: 58px;
   display: grid;
   place-items: center;
 
+  /* Default launcher appearance uses the main application's theme variables. */
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--text);
   color: var(--surface);
-
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.13);
   cursor: pointer;
 
+  /* Animate the launcher as it moves into the panel's close-control position. */
   transition:
-    transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 430ms cubic-bezier(0.22, 1, 0.36, 1),
+    right 430ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 430ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 430ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 300ms ease,
     background 250ms ease,
-    color 250ms ease;
+    color 250ms ease,
+    box-shadow 250ms ease;
 }
 
+/* Slight lift and scale feedback when the launcher is hovered. */
 .chat-launcher:hover {
   transform: translateY(-3px) scale(1.04);
 }
 
+/* Press feedback for pointer interaction. */
 .chat-launcher:active {
   transform: scale(0.94);
 }
 
+/* Open state: reposition the launcher beside the chat panel header. */
 .chat-launcher-open {
+  top: 96px;
+  right: 16px;
+  bottom: auto;
   transform: rotate(90deg);
+  border-radius: 12px;
+  background: var(--chat-surface);
+  color: var(--chat-text);
+  border-color: var(--chat-border);
+  box-shadow: none;
 }
 
+/* Preserve the rotation while applying the open-state hover effect. */
 .chat-launcher-open:hover {
   transform: rotate(90deg) scale(1.04);
 }
 
+/* Both launcher icons occupy the same position for the crossfade transition. */
+.chat-launcher-icon {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity 220ms ease,
+    transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Default icon shown while the panel is closed. */
+.chat-launcher-chat {
+  opacity: 1;
+  transform: rotate(0) scale(1);
+}
+
+/* Close icon remains hidden until the panel opens. */
+.chat-launcher-close {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.55);
+}
+
+/* Fade and rotate the chat icon out in the open state. */
+.chat-launcher-open .chat-launcher-chat {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.55);
+}
+
+/* Reveal the close icon when the assistant panel is open. */
+.chat-launcher-open .chat-launcher-close {
+  opacity: 1;
+  transform: rotate(-90deg) scale(1);
+}
+
+/* Adjust the close control when the main navigation is hidden. */
+.chat-launcher-nav-hidden.chat-launcher-open {
+  top: 18px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Responsive layout: tablets and smaller desktop screens                    */
+/* -------------------------------------------------------------------------- */
+
 @media (max-width: 900px) {
+  /* Give the assistant a practical fixed maximum width on narrower screens. */
   .chat-panel {
     width: min(390px, calc(100% - 14px));
     min-width: 0;
@@ -328,40 +467,71 @@
     right: 0;
   }
 
+  /* Remove the navigation offset when the main navigation is hidden. */
   .chat-panel.chat-nav-hidden {
     top: 0;
   }
 
+  /* Move the closed launcher slightly inward from the viewport edges. */
   .chat-launcher {
     right: 20px;
     bottom: 20px;
   }
+
+  /* Maintain the correct close-control position for this breakpoint. */
+  .chat-launcher-open {
+    top: 85px;
+    right: 14px;
+    bottom: auto;
+  }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Responsive layout: mobile screens                                          */
+/* -------------------------------------------------------------------------- */
+
 @media (max-width: 520px) {
+  /* Use nearly the full available screen width for the conversation panel. */
   .chat-panel {
     top: 67px;
     width: 100%;
     border-radius: 19px;
   }
 
+  /* Reduce launcher dimensions and edge spacing for smaller displays. */
   .chat-launcher {
     width: 53px;
     height: 53px;
     right: 17px;
     bottom: 17px;
   }
+
+  /* Position the open-state close control for the mobile header. */
+  .chat-launcher-open {
+    top: 76px;
+    right: 12px;
+    bottom: auto;
+  }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Accessibility: reduced-motion preference                                  */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Respect the operating-system preference for reduced motion.
+ * Animations are disabled and transitions are reduced to a near-instant
+ * duration so the interface remains usable without motion-heavy effects.
+ */
 @media (prefers-reduced-motion: reduce) {
   .chat-panel,
   .chat-launcher,
   .chat-message,
   .chat-header-button,
   .chat-composer,
-  .chat-composer button {
+  .chat-composer button,
+  .chat-launcher-icon {
     animation: none !important;
     transition-duration: 0.01ms !important;
   }
 }
- 

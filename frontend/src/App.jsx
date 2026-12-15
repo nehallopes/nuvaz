@@ -1,12 +1,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import ChatWidget from "./ChatWidget";
+import BrowseJobsPage from "./pages/BrowseJobsPage";
+import ApplicationTrackerPage from "./pages/TrackerPage";
 import "./App.css";
 
+// Backend base URL and shared pagination defaults.
 const API_URL = "http://localhost:8080";
 const INITIAL_JOB_SIZE = 20;
 const NEXT_JOB_SIZE = 10;
 
+// Primary destinations. The id drives page selection; the label is displayed in navigation.
 const navigation = [
   { id: "dashboard", label: "Dashboard" },
   { id: "jobs", label: "Browse Jobs" },
@@ -15,6 +19,7 @@ const navigation = [
   { id: "profile", label: "Profile" },
 ];
 
+/** Renders a consistent SVG icon from the local registry. Unknown names render no paths. */
 function Icon({ name, size = 20 }) {
   const paths = {
     layout: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18M9 9h12" /></>,
@@ -51,31 +56,61 @@ function Icon({ name, size = 20 }) {
   );
 }
 
+/**
+ * Root component and owner of state shared across Nuvaz pages.
+ * Coordinates job discovery, application tracking, profile inputs, focus timing,
+ * navigation, theme preferences, and the dialogs used by those workflows.
+ */
 function App() {
+  // Job records currently loaded from the backend and the server-reported result count.
   const [jobs, setJobs] = useState([]);
+  const [totalJobs, setTotalJobs] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMoreJobs, setHasMoreJobs] = useState(true);
   const [error, setError] = useState("");
   const [activePage, setActivePage] = useState("dashboard");
+  // Shared search, filter, and sort state for Dashboard and Browse Jobs.
   const [search, setSearch] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
+  const [workplaceFilter, setWorkplaceFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("newest");
   const [theme, setTheme] = useState("light");
-  const [layoutOpen, setLayoutOpen] = useState(false);
   const [navigationHidden, setNavigationHidden] = useState(false);
   const [splitView, setSplitView] = useState(false);
 
+  // A selected job opens the application dialog; null means no job is selected.
   const [selectedJob, setSelectedJob] = useState(null);
+  const [pendingExternalApplication, setPendingExternalApplication] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("nuvaz-pending-external-application") || "null"); } catch { return null; }
+  });
+  const [showApplyConfirmation, setShowApplyConfirmation] = useState(false);
   const [applicantName, setApplicantName] = useState("");
   const [email, setEmail] = useState("");
   const [resumeLink, setResumeLink] = useState("");
   const [applicationMessage, setApplicationMessage] = useState("");
   const [applicationLoading, setApplicationLoading] = useState(false);
-  const [submittedApplications, setSubmittedApplications] = useState([]);
+  // Restore tracker records from browser storage on startup. Guard parsing so malformed
+  // stored JSON does not prevent the application from rendering.
+  const [submittedApplications, setSubmittedApplications] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("nuvaz-applications") || "[]"); }
+    catch { return []; }
+  });
+  const [selectedApplication, setSelectedApplication] = useState(null);
+  const [applicationNotes, setApplicationNotes] = useState("");
+  const [timerMinutes, setTimerMinutes] = useState(5);
+  const [timerRemaining, setTimerRemaining] = useState(5 * 60);
+  const [timerDeadline, setTimerDeadline] = useState(null);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerFinished, setTimerFinished] = useState(false);
 
   const [profileName, setProfileName] = useState("");
   const [profileEmail, setProfileEmail] = useState("");
   const [profileSkills, setProfileSkills] = useState("");
 
+  // Refs retain DOM access and mutable request/pagination values without causing renders.
   const contentRef = useRef(null);
   const loadingMoreRef = useRef(false);
   const jobPageRef = useRef(0);
@@ -90,18 +125,134 @@ function App() {
   });
 
   useEffect(() => {
+    // Expose the active theme on the document root so CSS theme variables can respond.
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Load the first 20 external jobs.
+  // Keep application records (including notes) available after a refresh.
+  useEffect(() => {
+    localStorage.setItem("nuvaz-applications", JSON.stringify(submittedApplications));
+  }, [submittedApplications]);
+
+  // When the candidate returns from the employer tab, ask whether they completed the application.
+  useEffect(() => {
+    const checkReturn = () => {
+      if (document.visibilityState === "visible" && pendingExternalApplication) setShowApplyConfirmation(true);
+    };
+    window.addEventListener("focus", checkReturn);
+    document.addEventListener("visibilitychange", checkReturn);
+    return () => { window.removeEventListener("focus", checkReturn); document.removeEventListener("visibilitychange", checkReturn); };
+  }, [pendingExternalApplication]);
+
+  /**
+   * Completes the return check-in after the candidate visits an employer application page.
+   * A positive confirmation adds the job to the tracker; either answer clears the pending item.
+   *
+   * @param {boolean} applied - Whether the candidate confirms submitting the application.
+   */
+  function confirmExternalApplication(applied) {
+    if (applied && pendingExternalApplication) {
+      const record = {
+        id: `external-${Date.now()}`, jobId: pendingExternalApplication.id || pendingExternalApplication.externalId || `${pendingExternalApplication.source || "job"}-${pendingExternalApplication.title || "role"}-${pendingExternalApplication.company || "company"}`,
+        jobTitle: pendingExternalApplication.title || "Untitled position", company: pendingExternalApplication.company || "Company not listed",
+        location: pendingExternalApplication.location || "Location not specified", workplaceType: pendingExternalApplication.workplaceType || "",
+        salary: pendingExternalApplication.salary || "", description: pendingExternalApplication.description || "",
+        jobUrl: pendingExternalApplication.jobUrl || "", applyUrl: pendingExternalApplication.applyUrl || "",
+        source: pendingExternalApplication.source || "", postedAt: pendingExternalApplication.postedAt || "",
+        externalId: pendingExternalApplication.externalId || "", submittedAt: new Date().toISOString(), notes: "", status: "Applied"
+      };
+      setSubmittedApplications(current => [record, ...current.filter(item => String(item.jobId) !== String(record.jobId))]);
+      setApplicationMessage("Application added to your tracker.");
+    }
+    localStorage.removeItem("nuvaz-pending-external-application");
+    setPendingExternalApplication(null);
+    setShowApplyConfirmation(false);
+  }
+
+  // Use an absolute deadline so the timer remains accurate during navigation or tab throttling.
+  useEffect(() => {
+    if (!timerRunning || !timerDeadline) return undefined;
+    const update = () => {
+      const seconds = Math.max(0, Math.ceil((timerDeadline - Date.now()) / 1000));
+      setTimerRemaining(seconds);
+      if (seconds === 0) {
+        setTimerRunning(false);
+        setTimerFinished(true);
+        setTimerDeadline(null);
+      }
+    };
+    update();
+    const interval = window.setInterval(update, 250);
+    return () => window.clearInterval(interval);
+  }, [timerRunning, timerDeadline]);
+
+  function startFocusTimer() {
+    const seconds = timerRemaining > 0 && timerRemaining < timerMinutes * 60
+      ? timerRemaining : timerMinutes * 60;
+    setTimerRemaining(seconds);
+    setTimerDeadline(Date.now() + seconds * 1000);
+    setTimerFinished(false);
+    setTimerRunning(true);
+  }
+
+  function resetFocusTimer() {
+    setTimerRunning(false);
+    setTimerDeadline(null);
+    setTimerRemaining(timerMinutes * 60);
+    setTimerFinished(false);
+  }
+
+  // Replace the matching application record immutably so React detects the update.
+  function saveApplicationNotes() {
+    if (!selectedApplication) return;
+    setSubmittedApplications(current => current.map(item =>
+      item.id === selectedApplication.id ? { ...item, notes: applicationNotes, status: selectedApplication.status || item.status || "Applied" } : item
+    ));
+    setSelectedApplication(null);
+  }
+
+  // Keep the saved tracker record and an open details drawer synchronized.
+  function updateApplicationStatus(applicationId, status) {
+    setSubmittedApplications(current => current.map(item => item.id === applicationId ? { ...item, status } : item));
+    setSelectedApplication(current => current?.id === applicationId ? { ...current, status } : current);
+  }
+
+
+  // Build a server-side query so every stored job can be searched, not only loaded pages.
+  // Construct the backend query from the current discovery controls. URLSearchParams
+  // encodes user-entered values so spaces and special characters remain valid URL data.
+  function buildJobsUrl(page, size) {
+    const params = new URLSearchParams({
+      page: String(page),
+      size: String(size),
+      keyword: search.trim(),
+      company: companyFilter.trim(),
+      location: locationFilter.trim(),
+      workplaceType: workplaceFilter === "all" ? "" : workplaceFilter,
+      source: sourceFilter === "all" ? "" : sourceFilter,
+      sortBy: sortOrder,
+    });
+    return `${API_URL}/api/jobs/live?${params.toString()}`;
+  }
+
+  // Load the first page for the current search, filters, and sort order.
+  /**
+   * Loads the first result page for the current search, filters, and sort order.
+   * Request ids prevent a slower, outdated response from overwriting newer results.
+   */
   async function loadInitialJobs() {
     const requestId = ++requestIdRef.current;
 
     try {
-      // Loading starts as true on the first render. Refresh controls set it before calling this function.
-      const response = await fetch(
-        `${API_URL}/api/jobs/live?page=0&size=${INITIAL_JOB_SIZE}`
-      );
+      setLoading(true);
+      setError("");
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
+
+      jobPageRef.current = 0;
+      hasMoreJobsRef.current = true;
+      setHasMoreJobs(true);
+      const response = await fetch(buildJobsUrl(0, INITIAL_JOB_SIZE));
 
       if (!response.ok) {
         throw new Error("Could not load jobs from the server.");
@@ -111,11 +262,8 @@ function App() {
 
       if (requestId !== requestIdRef.current) return;
 
-      setError("");
-      setLoadingMore(false);
-      loadingMoreRef.current = false;
-
       const firstJobs = Array.isArray(data.content) ? data.content : [];
+      setTotalJobs(Number(data.totalElements ?? firstJobs.length));
 
       jobsRef.current = firstJobs;
       setJobs(firstJobs);
@@ -138,6 +286,10 @@ function App() {
   }
 
   // Load the next 10 jobs when the user approaches the bottom.
+  /**
+   * Loads the next backend page when more results are available.
+   * A ref-based lock prevents multiple scroll events from starting duplicate requests.
+   */
   async function loadMoreJobs() {
     if (
       loadingMoreRef.current ||
@@ -154,9 +306,7 @@ function App() {
     const nextPage = jobPageRef.current + 1;
 
     try {
-      const response = await fetch(
-        `${API_URL}/api/jobs/live?page=${nextPage}&size=${NEXT_JOB_SIZE}`
-      );
+      const response = await fetch(buildJobsUrl(nextPage, NEXT_JOB_SIZE));
 
       if (!response.ok) {
         throw new Error("Could not load more jobs.");
@@ -164,8 +314,11 @@ function App() {
 
       const data = await response.json();
       const nextJobs = Array.isArray(data.content) ? data.content : [];
+      setTotalJobs(Number(data.totalElements ?? totalJobs));
 
       // Prevent duplicate listings.
+      // Build composite identities to avoid duplicates when provider pages overlap.
+      // Including the source avoids collisions between providers that reuse identifiers.
       const existingIds = new Set(
         jobsRef.current.map((job) => `${job.source || "local"}-${job.externalId || job.id}`)
       );
@@ -198,37 +351,70 @@ function App() {
     }
   }
 
-  // Fetch the initial jobs after the component has mounted.
+  // Debounce the request while the user types or changes filters or sorting.
   useEffect(() => {
-    let cancelled = false;
-
-    // Defer the request to a microtask so the effect itself does not
-    // synchronously trigger state updates through loadInitialJobs().
-    Promise.resolve().then(() => {
-      if (!cancelled) {
-        loadInitialJobs();
-      }
-    });
-
+    const timer = window.setTimeout(() => loadInitialJobs(), 300);
     return () => {
-      cancelled = true;
+      window.clearTimeout(timer);
       requestIdRef.current += 1;
     };
-  }, []);
+    // loadInitialJobs reads the controls listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, companyFilter, locationFilter, workplaceFilter, sourceFilter, sortOrder]);
 
+  // Keep the currently loaded page consistent with the server-side query.
+  // Apply an immediate client-side pass to records already loaded. The backend query
+  // remains responsible for searching and filtering the complete stored job collection.
   const filteredJobs = useMemo(() => {
-    const term = search.toLowerCase().trim();
+    const terms = search.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const companyTerm = companyFilter.trim().toLowerCase();
+    const locationTerm = locationFilter.trim().toLowerCase();
 
-    if (!term) return jobs;
+    const matches = jobs.filter((job) => {
+      const searchableText = [
+        job.title, job.company, job.location, job.workplaceType,
+        job.source, job.description, job.salary,
+      ].map((value) => String(value || "").toLowerCase()).join(" ");
+      const matchesSearch = terms.every((term) => searchableText.includes(term));
+      const matchesCompany = !companyTerm || String(job.company || "").toLowerCase().includes(companyTerm);
+      const matchesLocation = !locationTerm || String(job.location || "").toLowerCase().includes(locationTerm);
+      const workplace = String(job.workplaceType || "").toLowerCase();
+      const matchesWorkplace = workplaceFilter === "all" ||
+        (workplaceFilter === "remote" && workplace.includes("remote")) ||
+        (workplaceFilter === "hybrid" && workplace.includes("hybrid")) ||
+        (workplaceFilter === "on-site" && (workplace.includes("on-site") || workplace.includes("onsite") || workplace.includes("office")));
+      const matchesSource = sourceFilter === "all" || String(job.source || "").toLowerCase() === sourceFilter.toLowerCase();
+      return matchesSearch && matchesCompany && matchesLocation && matchesWorkplace && matchesSource;
+    });
 
-    return jobs.filter((job) =>
-      [job.title, job.company, job.location].some((value) =>
-        String(value || "").toLowerCase().includes(term)
-      )
-    );
-  }, [jobs, search]);
+    return [...matches].sort((a, b) => {
+      if (sortOrder === "title") return String(a.title || "").localeCompare(String(b.title || ""));
+      if (sortOrder === "company") return String(a.company || "").localeCompare(String(b.company || ""));
+      const dateA = Date.parse(a.postedAt || "") || 0;
+      const dateB = Date.parse(b.postedAt || "") || 0;
+      return sortOrder === "oldest" ? dateA - dateB : dateB - dateA;
+    });
+  }, [jobs, search, companyFilter, locationFilter, workplaceFilter, sourceFilter, sortOrder]);
+
+  function clearJobFilters() {
+    setSearch("");
+    setCompanyFilter("");
+    setLocationFilter("");
+    setWorkplaceFilter("all");
+    setSourceFilter("all");
+    setSortOrder("newest");
+  }
+
+  const hasActiveJobFilters = Boolean(
+    search || companyFilter || locationFilter || workplaceFilter !== "all" ||
+    sourceFilter !== "all" || sortOrder !== "newest"
+  );
 
   // Load the next batch when the Browse Jobs scroll panel nears its bottom.
+  /**
+   * Requests another page when the Browse Jobs scroll container approaches its bottom.
+   * The threshold gives the next batch time to load before the candidate reaches the end.
+   */
   function handleJobsScroll() {
     const element = contentRef.current;
 
@@ -242,6 +428,7 @@ function App() {
     }
   }
 
+  // Capture scroll dimensions for the custom scrollbar and its navigation controls.
   function updateScrollInfo() {
     const element = contentRef.current;
     if (!element) return;
@@ -275,9 +462,12 @@ function App() {
     });
   }
 
+  /**
+   * Switches the active page and clears transient job-selection feedback.
+   * Scrolling is scheduled after rendering so the content container is ready.
+   */
   function openPage(page) {
     setActivePage(page);
-    setLayoutOpen(false);
     setSelectedJob(null);
     setApplicationMessage("");
 
@@ -293,22 +483,12 @@ function App() {
     setTheme((current) => current === "light" ? "dark" : "light");
   }
 
-  function changeLayout(action) {
-    if (action === "hide") {
-      setNavigationHidden(true);
-    }
 
-    if (action === "split") {
-      setSplitView((current) => !current);
-    }
-
-    if (action === "customize") {
-      setApplicationMessage("More layout settings are coming soon.");
-    }
-
-    setLayoutOpen(false);
-  }
-
+  /**
+   * Routes the selected job through the appropriate application workflow.
+   * External listings open the employer's page and await candidate confirmation;
+   * local listings are submitted to the Nuvaz backend.
+   */
   async function handleApply(event) {
     event.preventDefault();
     if (!selectedJob) return;
@@ -318,6 +498,9 @@ function App() {
       const destination = selectedJob.applyUrl || selectedJob.jobUrl;
 
       if (destination) {
+        const pending = { ...selectedJob, startedAt: new Date().toISOString() };
+        localStorage.setItem("nuvaz-pending-external-application", JSON.stringify(pending));
+        setPendingExternalApplication(pending);
         window.open(destination, "_blank", "noopener,noreferrer");
       } else {
         setApplicationMessage("No external application link is available.");
@@ -354,6 +537,8 @@ function App() {
           email,
           jobTitle: selectedJob.title,
           company: selectedJob.company,
+          submittedAt: new Date().toISOString(),
+          notes: "",
         },
       ]);
 
@@ -370,42 +555,10 @@ function App() {
     }
   }
 
-  function JobCard({ job }) {
-    return (
-      <article className="job-card">
-        <div className="company-avatar">
-          {(job.company || "C").charAt(0).toUpperCase()}
-        </div>
-
-        <div className="job-card-details">
-          <h3>{job.title}</h3>
-          <p>{job.company}</p>
-
-          <p className="job-location">
-            <Icon name="pin" size={16} />
-            {job.location || "Location not specified"}
-          </p>
-
-          <strong className="job-salary">
-            {job.salary != null && job.salary !== ""
-              ? job.salary
-              : "Salary not specified"}
-          </strong>
-        </div>
-
-        <button
-          className="primary-button job-apply-button"
-          onClick={() => {
-            setSelectedJob(job);
-            setApplicationMessage("");
-          }}
-        >
-          Apply Now
-        </button>
-      </article>
-    );
-  }
-
+  /**
+   * Renders job discovery controls and result cards.
+   * Dashboard mode shows a short preview; the full view exposes pagination controls.
+   */
   function JobsSection({ dashboard = false }) {
     const visibleJobs = dashboard
       ? filteredJobs.slice(0, 4)
@@ -432,11 +585,7 @@ function App() {
           {!dashboard && (
             <button
               className="secondary-button"
-              onClick={() => {
-                setLoading(true);
-                setError("");
-                loadInitialJobs();
-              }}
+              onClick={loadInitialJobs}
               disabled={loading}
             >
               Refresh Jobs
@@ -444,25 +593,65 @@ function App() {
           )}
         </div>
 
-        <div className="search-box">
-          <Icon name="search" size={21} />
+        {/* Shared discovery controls: keyword search, filters, and sorting. */}
+        <div className="job-discovery-tools">
+          <div className="search-box">
+            <Icon name="search" size={21} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search title, company, skills, location or keyword..."
+              aria-label="Search jobs by keyword"
+            />
+            {search && (
+              <button className="clear-search" onClick={() => setSearch("")} aria-label="Clear keyword search">
+                <Icon name="close" size={17} />
+              </button>
+            )}
+          </div>
 
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search job title, company or location..."
-            aria-label="Search jobs"
-          />
-
-          {search && (
-            <button
-              className="clear-search"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-            >
-              <Icon name="close" size={17} />
-            </button>
-          )}
+          <div className="job-filter-grid">
+            <label className="job-filter-field">
+              <span>Company</span>
+              <input value={companyFilter} onChange={(event) => setCompanyFilter(event.target.value)} placeholder="Any company" aria-label="Filter by company" />
+            </label>
+            <label className="job-filter-field">
+              <span>Location</span>
+              <input value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)} placeholder="Any location" aria-label="Filter by location" />
+            </label>
+            <label className="job-filter-field">
+              <span>Work arrangement</span>
+              <select value={workplaceFilter} onChange={(event) => setWorkplaceFilter(event.target.value)} aria-label="Filter by work arrangement">
+                <option value="all">All arrangements</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="on-site">On-site</option>
+              </select>
+            </label>
+            <label className="job-filter-field">
+              <span>Job source</span>
+              <select value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)} aria-label="Filter by job source">
+                <option value="all">All sources</option>
+                {["Greenhouse", "Ashby", "Lever", "SmartRecruiters", "Workable", "Recruitee", "Personio", "Teamtailor", "Breezy", "Rippling", "Workday"].map((source) => (
+                  <option key={source} value={source}>{source}</option>
+                ))}
+              </select>
+            </label>
+            <label className="job-filter-field">
+              <span>Sort by</span>
+              <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort jobs">
+                <option value="newest">Recently added</option>
+                <option value="oldest">Oldest posted</option>
+                <option value="title">Job title A–Z</option>
+                <option value="company">Company A–Z</option>
+              </select>
+            </label>
+            <button className="clear-filters-button" onClick={clearJobFilters} disabled={!hasActiveJobFilters}>Clear filters</button>
+          </div>
+          <p className="job-results-count" aria-live="polite">
+            {totalJobs} matching {totalJobs === 1 ? "job" : "jobs"} found
+          </p>
         </div>
 
         {loading ? (
@@ -476,15 +665,45 @@ function App() {
             </button>
           </div>
         ) : visibleJobs.length === 0 ? (
-          <p className="empty-state">No matching jobs found.</p>
+          <div className="empty-state">
+            <p>No jobs match these search criteria.</p>
+            {hasActiveJobFilters && <button className="text-button" onClick={clearJobFilters}>Clear search and filters</button>}
+          </div>
         ) : (
           <>
             <div className="job-grid">
               {visibleJobs.map((job) => (
-                <JobCard
+                <article
+                  className="job-card"
                   key={`${job.source || "local"}-${job.externalId || job.id}`}
-                  job={job}
-                />
+                >
+                  <div className="company-avatar">
+                    {(job.company || "C").charAt(0).toUpperCase()}
+                  </div>
+
+                  <div className="job-card-details">
+                    <h3>{job.title}</h3>
+                    <p>{job.company}</p>
+
+                    <p className="job-location">
+                      <Icon name="pin" size={16} />
+                      {job.location || "Location not specified"}
+                    </p>
+
+                    <strong className="job-salary">
+                      {job.salary != null && job.salary !== ""
+                        ? job.salary
+                        : "Salary not specified"}
+                    </strong>
+                  </div>
+
+                  <button
+                    className="primary-button job-apply-button"
+                    onClick={() => setSelectedJob(job)}
+                  >
+                    Apply Now
+                  </button>
+                </article>
               ))}
             </div>
 
@@ -510,10 +729,13 @@ function App() {
                   </div>
                 )}
 
+                {hasMoreJobs && !loadingMore && (
+                  <div className="load-more-row">
+                    <button className="secondary-button" onClick={loadMoreJobs}>Load more jobs</button>
+                  </div>
+                )}
                 {!hasMoreJobs && jobs.length > 0 && (
-                  <p className="job-end-message">
-                    You've reached the end of available jobs.
-                  </p>
+                  <p className="job-end-message">You've reached the end of available jobs.</p>
                 )}
               </>
             )}
@@ -523,87 +745,30 @@ function App() {
     );
   }
 
+  // Dashboard composition: focus timer and a compact preview of job results.
   function DashboardPage() {
+    const minutes = Math.floor(timerRemaining / 60);
+    const seconds = timerRemaining % 60;
     return (
       <>
-        <section className="welcome-section">
-          <p className="eyebrow">YOUR CAREER WORKSPACE</p>
-          <h1>Welcome back!</h1>
-          <p className="welcome-subtitle">
-            Let’s take the next step in your career.
-          </p>
+        <section className="focus-timer-card">
+          <div className="focus-timer-heading">
+            <div><p className="eyebrow">FOCUSED JOB SEARCH</p><h2>Application Focus Timer</h2>
+              <p>Set aside uninterrupted time to work on your applications.</p></div>
+            <div className={`timer-status ${timerRunning ? "is-running" : ""}`}>{timerRunning ? "Session in progress" : "Ready when you are"}</div>
+          </div>
+          <label className="timer-reminder">Reminder <span>Choose a focus session</span></label>
+          <div className="timer-durations">{[5,10,15,30].map(value => <button key={value} className={timerMinutes === value ? "duration-button active" : "duration-button"} onClick={() => { if (!timerRunning) { setTimerMinutes(value); setTimerRemaining(value * 60); } }} disabled={timerRunning}>{value} min</button>)}</div>
+          <div className="timer-display" aria-live="polite">{String(minutes).padStart(2,"0")}:{String(seconds).padStart(2,"0")}</div>
+          <div className="timer-actions"><button className="primary-button" onClick={timerRunning ? () => { setTimerRunning(false); setTimerDeadline(null); } : startFocusTimer}>{timerRunning ? "Pause" : "Start"}</button><button className="secondary-button" onClick={resetFocusTimer}>Reset</button></div>
         </section>
-
-        <section className="stats-grid">
-          <div className="stat-card">
-            <Icon name="briefcase" size={27} />
-            <strong>{jobs.length}</strong>
-            <span>Available Jobs</span>
-          </div>
-
-          <div className="stat-card">
-            <Icon name="send" size={27} />
-            <strong>{submittedApplications.length}</strong>
-            <span>Applications Tracked</span>
-          </div>
-
-          <div className="stat-card">
-            <Icon name="file" size={27} />
-            <strong>{resumeLink ? "Ready" : "—"}</strong>
-            <span>Resume Status</span>
-          </div>
-        </section>
-
-        <JobsSection dashboard />
+        {JobsSection({ dashboard: true })}
       </>
     );
   }
 
-  function TrackerPage() {
-    return (
-      <section className="content-page">
-        <p className="eyebrow">YOUR CAREER PROGRESS</p>
-        <h1>Application Tracker</h1>
-        <p className="page-description">
-          Keep track of the jobs you have applied for.
-        </p>
 
-        {submittedApplications.length === 0 ? (
-          <div className="empty-panel">
-            <Icon name="briefcase" size={34} />
-            <h3>No applications tracked yet</h3>
-            <p>Your submitted applications will appear here.</p>
-            <button className="primary-button" onClick={() => openPage("jobs")}>
-              Browse Jobs
-            </button>
-          </div>
-        ) : (
-          <div className="job-grid">
-            {submittedApplications.map((application) => (
-              <article className="job-card" key={application.id}>
-                <div className="company-avatar">
-                  {application.company.charAt(0).toUpperCase()}
-                </div>
-                <div className="job-card-details">
-                  <h3>{application.jobTitle}</h3>
-                  <p>{application.company}</p>
-                  <p className="status-label">
-                    <Icon name="check" size={16} /> Submitted
-                  </p>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-
-        <p className="page-note">
-          This tracker currently displays applications submitted during this
-          session. Persistent history requires a backend GET endpoint.
-        </p>
-      </section>
-    );
-  }
-
+  // Placeholder view: the navigation destination exists, but networking tools are not implemented here yet.
   function NetworkingPage() {
     return (
       <section className="content-page">
@@ -621,6 +786,8 @@ function App() {
     );
   }
 
+  // Profile values currently live in component state for this session; this form does not
+  // call a profile persistence API in the implementation shown here.
   function ProfilePage() {
     return (
       <section className="content-page">
@@ -674,6 +841,7 @@ function App() {
     );
   }
 
+  // Settings currently provide theme switching and restoration of the default layout.
   function SettingsPage() {
     return (
       <section className="content-page">
@@ -710,17 +878,60 @@ function App() {
     );
   }
 
-  function renderPage() {
-    switch (activePage) {
-      case "jobs": return <JobsSection />;
-      case "tracker": return <TrackerPage />;
-      case "networking": return <NetworkingPage />;
-      case "profile": return <ProfilePage />;
-      case "settings": return <SettingsPage />;
-      default: return <DashboardPage />;
-    }
-  }
+  /**
+ * Render pages as functions rather than nested React component types.
+ * This keeps the search and filter inputs mounted while App state changes.
+ */
+function renderPage() {
+  switch (activePage) {
+    case "jobs":
+      return (
+        <BrowseJobsPage
+          jobs={jobs}
+          filteredJobs={filteredJobs}
+          totalJobs={totalJobs}
+          loading={loading}
+          loadingMore={loadingMore}
+          hasMoreJobs={hasMoreJobs}
+          error={error}
+          search={search}
+          setSearch={setSearch}
+          companyFilter={companyFilter}
+          setCompanyFilter={setCompanyFilter}
+          locationFilter={locationFilter}
+          setLocationFilter={setLocationFilter}
+          workplaceFilter={workplaceFilter}
+          setWorkplaceFilter={setWorkplaceFilter}
+          sourceFilter={sourceFilter}
+          setSourceFilter={setSourceFilter}
+          sortOrder={sortOrder}
+          setSortOrder={setSortOrder}
+          hasActiveFilters={hasActiveJobFilters}
+          clearFilters={clearJobFilters}
+          loadInitialJobs={loadInitialJobs}
+          loadMoreJobs={loadMoreJobs}
+          onApplyJob={setSelectedJob}
+        />
+      );
 
+    case "tracker":
+      return <ApplicationTrackerPage applications={submittedApplications} onOpenApplication={(application) => { setSelectedApplication(application); setApplicationNotes(application.notes || ""); }} onBrowseJobs={() => openPage("jobs")} />;
+
+    case "networking":
+      return NetworkingPage();
+
+    case "profile":
+      return ProfilePage();
+
+    case "settings":
+      return SettingsPage();
+
+    default:
+      return DashboardPage();
+  }
+}
+
+  // Derive custom scrollbar dimensions from the measured content and viewport sizes.
   const scrollable = scrollInfo.height > scrollInfo.client + 2;
   const thumbHeight = scrollable
     ? Math.max(28, (scrollInfo.client / scrollInfo.height) * 100)
@@ -742,7 +953,8 @@ function App() {
                 openPage("dashboard");
               }}
             >
-              nuvaz<span>.</span>
+              <img src="/nuvaz-logo.png" alt="" className="brand-logo" />
+              <span className="brand-wordmark">nuvaz<span>.</span></span>
             </a>
 
             <nav className="nav-links" aria-label="Main navigation">
@@ -758,57 +970,6 @@ function App() {
             </nav>
 
             <div className="nav-controls">
-              <div className="layout-wrapper">
-                <button
-                  className={`icon-button ${layoutOpen ? "selected" : ""}`}
-                  onClick={() => setLayoutOpen((current) => !current)}
-                  title="Layout"
-                  aria-label="Open Layout menu"
-                  aria-expanded={layoutOpen}
-                >
-                  <Icon name="layout" size={21} />
-                </button>
-
-                <div className={`layout-menu ${layoutOpen ? "layout-menu-open" : ""}`}>
-                  <h3>Layout</h3>
-
-                  <button
-                    className="layout-option"
-                    onClick={() => changeLayout("hide")}
-                    tabIndex={layoutOpen ? 0 : -1}
-                  >
-                    <Icon name="layout" size={23} />
-                    <span>
-                      <strong>Hide navigation</strong>
-                      <small>Remove the entire top navigation bar.</small>
-                    </span>
-                  </button>
-
-                  <button
-                    className="layout-option"
-                    onClick={() => changeLayout("split")}
-                    tabIndex={layoutOpen ? 0 : -1}
-                  >
-                    <Icon name="split" size={23} />
-                    <span>
-                      <strong>{splitView ? "Close split view" : "Split view"}</strong>
-                      <small>Open a blank panel from the left (30%).</small>
-                    </span>
-                  </button>
-
-                  <button
-                    className="layout-option"
-                    onClick={() => changeLayout("customize")}
-                    tabIndex={layoutOpen ? 0 : -1}
-                  >
-                    <Icon name="settings" size={23} />
-                    <span>
-                      <strong>Customize layout</strong>
-                      <small>More layout settings coming soon.</small>
-                    </span>
-                  </button>
-                </div>
-              </div>
 
               <button
                 className="icon-button round-button"
@@ -892,6 +1053,11 @@ function App() {
           </div>
         </div>
       </div>
+
+      {timerFinished && <div className="timer-finished-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="timer-finished-title"><section className="timer-finished-modal"><div className="timer-clock">◷</div><p className="eyebrow">FOCUS SESSION COMPLETE</p><h2 id="timer-finished-title">TIME’S UP!</h2><p>Your application focus session has ended. Take a breath and celebrate your progress.</p><div className="timer-actions"><button className="primary-button" onClick={() => { setTimerRemaining(timerMinutes * 60); setTimerFinished(false); startFocusTimer(); }}>Start another session</button><button className="secondary-button" onClick={() => setTimerFinished(false)}>Dismiss</button></div></section></div>}
+
+      {/* Application details drawer: status updates are immediate; notes are saved explicitly. */}
+      {selectedApplication && <div className="notes-drawer-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedApplication(null); }}><aside className="application-notes-drawer" role="dialog" aria-modal="true" aria-label="Application notes"><button className="modal-close" onClick={() => setSelectedApplication(null)} aria-label="Close notes"><Icon name="close" /></button><p className="eyebrow">APPLICATION DETAILS</p><h2>{selectedApplication.company}</h2><p className="notes-job-title">{selectedApplication.jobTitle}</p><div className="tracker-job-full-details"><p><strong>Applied:</strong> {selectedApplication.submittedAt ? new Date(selectedApplication.submittedAt).toLocaleString() : "Date unavailable"}</p><p><strong>Location:</strong> {selectedApplication.location || "Not provided"}</p><p><strong>Workplace:</strong> {selectedApplication.workplaceType || "Not provided"}</p><p><strong>Pay:</strong> {selectedApplication.salary || "Not provided"}</p><p><strong>Source:</strong> {selectedApplication.source || "Nuvaz"}</p>{selectedApplication.description && <><h3>Job description</h3><p>{selectedApplication.description}</p></>}{selectedApplication.applyUrl && <p><a href={selectedApplication.applyUrl} target="_blank" rel="noreferrer">Open employer application page</a></p>}</div><label className="tracker-status-editor">Application status<select value={selectedApplication.status || "Applied"} onChange={event => updateApplicationStatus(selectedApplication.id, event.target.value)}><option>Applied</option><option>Interview</option><option>Offer</option><option>Rejected</option><option>Withdrawn</option></select></label><h3>My notes</h3><textarea value={applicationNotes} onChange={event => setApplicationNotes(event.target.value)} placeholder="Add interview notes, follow-ups, or reminders..." rows={12} /><button className="primary-button" onClick={saveApplicationNotes}>Save notes</button></aside></div>}
 
       <ChatWidget
         mainTheme={theme}
@@ -978,6 +1144,21 @@ function App() {
         </div>
       )}
 
+      {showApplyConfirmation && pendingExternalApplication && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="application-modal apply-return-modal" role="dialog" aria-modal="true" aria-labelledby="apply-return-title">
+            <p className="eyebrow">APPLICATION CHECK-IN</p>
+            <h2 id="apply-return-title">Did you apply for this job?</h2>
+            <p className="modal-company">{pendingExternalApplication.title} · {pendingExternalApplication.company}</p>
+            <p>Your answer helps keep your application tracker accurate.</p>
+            <div className="apply-return-actions">
+              <button className="secondary-button" onClick={() => confirmExternalApplication(false)}>Not yet</button>
+              <button className="primary-button" onClick={() => confirmExternalApplication(true)}>Yes, I applied</button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {applicationMessage && !selectedJob && (
         <div className="toast-message" role="status">
           {applicationMessage}
@@ -993,4 +1174,5 @@ function App() {
   );
 }
 
+// Export the root component for the React application entry point.
 export default App;
